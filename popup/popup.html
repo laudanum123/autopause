@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="container">
+    <h1>AutoPause</h1>
+
+    <div class="status-row">
+      <span class="label">Status</span>
+      <span id="status" class="status-badge">Active</span>
+    </div>
+
+    <div class="status-row">
+      <span class="label">Paused tabs</span>
+      <span id="paused-count" class="count">0</span>
+    </div>
+
+    <div class="divider"></div>
+
+    <div class="controls">
+      <button id="toggle" class="btn btn-primary">Disable</button>
+      <button id="resume-all" class="btn btn-secondary">Resume All</button>
+    </div>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>
