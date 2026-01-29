@@ -79,6 +79,10 @@
   }
 
   function onMediaPause(element) {
+    // Ignore pause events during seeking (e.g., user clicking timeline)
+    // The video will resume automatically after the seek completes
+    if (element.seeking) return;
+
     if (!element[PAUSED_MARKER]) {
       sendMessage({
         type: 'MEDIA_PAUSED',
