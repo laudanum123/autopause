@@ -152,6 +152,10 @@
             }
           }
         });
+        // Note: We don't clean up on removedNodes because some sites temporarily
+        // remove video elements during playback (fullscreen, layout changes, etc.)
+        // and we need to preserve the PAUSED_MARKER state. The beforeunload handler
+        // cleans up when the page is actually navigated away.
       });
     });
 
@@ -183,6 +187,10 @@
               mediaCount: mediaElements.size
             });
             break;
+          default:
+            console.debug('[AutoPause] Unknown message type:', message.type);
+            sendResponse({ error: 'Unknown message type', type: message.type });
+            break;
         }
         return true;
       });
@@ -190,6 +198,11 @@
       // Extension context invalidated
     }
   }
+
+  // Clean up on page unload to prevent memory leaks
+  window.addEventListener('beforeunload', () => {
+    mediaElements.clear();
+  });
 
   // Initialize only if context is valid
   if (isContextValid()) {

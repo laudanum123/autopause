@@ -2,6 +2,10 @@
 // Coordinates media state across all tabs
 
 const STATE_KEY = 'autopause_state';
+const AUDIBLE_DEBOUNCE_MS = 500;
+
+// Track pending audible debounce timers by tabId
+const audibleDebounceTimers = new Map();
 
 const defaultState = {
   pausedTabs: [],
@@ -70,6 +74,32 @@ async function setEnabled(enabled) {
   }
 }
 
+// Debounce helpers for audible state changes
+function cancelAudibleDebounce(tabId) {
+  const timer = audibleDebounceTimers.get(tabId);
+  if (timer) {
+    clearTimeout(timer);
+    audibleDebounceTimers.delete(tabId);
+  }
+}
+
+function debounceAudibleChange(tabId, callback) {
+  cancelAudibleDebounce(tabId);
+  const timer = setTimeout(async () => {
+    audibleDebounceTimers.delete(tabId);
+    // Re-verify the tab is still not audible before proceeding
+    try {
+      const tab = await chrome.tabs.get(tabId);
+      if (!tab.audible) {
+        callback();
+      }
+    } catch (e) {
+      // Tab was closed, no action needed
+    }
+  }, AUDIBLE_DEBOUNCE_MS);
+  audibleDebounceTimers.set(tabId, timer);
+}
+
 // Core logic
 async function pauseOtherTabs(sourceTabId) {
   if (!await isEnabled()) return;
@@ -82,10 +112,12 @@ async function pauseOtherTabs(sourceTabId) {
     if (!tab.url || tab.url.startsWith('chrome://') || tab.url.startsWith('chrome-extension://')) continue;
 
     try {
-      // Send pause command - don't rely on response due to multiple script instances
+      // Send pause command to all frames in the tab
+      // Note: Don't rely on response due to multiple script instances (iframes)
+      // - sendMessage returns only the first response, which may come from a frame without media
       await chrome.tabs.sendMessage(tab.id, { type: 'PAUSE_MEDIA' });
 
-      // Check if tab was audible (had audio playing)
+      // Check if tab was audible (had audio playing) at query time
       // If it was, assume we paused it and add to list
       if (tab.audible) {
         await addPausedTab(tab.id, tab.url);
@@ -196,6 +228,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
 // Tab event listeners
 chrome.tabs.onRemoved.addListener(async (tabId) => {
+  // Clean up any pending debounce timer for this tab
+  cancelAudibleDebounce(tabId);
+
   // If a paused tab was closed, remove it from the list
   await removePausedTab(tabId);
 
@@ -215,12 +250,18 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
     updateBadge();
   }
 
-  // If the source tab stops being audible, resume paused tabs
+  // If the source tab becomes audible, cancel any pending debounce
+  if (changeInfo.audible === true) {
+    cancelAudibleDebounce(tabId);
+  }
+
+  // If the source tab stops being audible, debounce before resuming
   // This handles: user pause, video end, navigation away, mini-player close, etc.
+  // Debouncing prevents premature resume during ad breaks or buffering pauses
   if (changeInfo.audible === false) {
     const sourceTabId = await getSourceTab();
     if (tabId === sourceTabId) {
-      await resumePausedTabs();
+      debounceAudibleChange(tabId, () => resumePausedTabs());
     }
   }
 });
